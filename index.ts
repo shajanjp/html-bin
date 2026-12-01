@@ -1,6 +1,8 @@
 import listingTemplate from "./pages/listing.html";
 import submitTemplate from "./pages/submit.html";
 import promptTemplate from "./pages/prompt.html";
+import iconSvg from "./pages/icon.svg";
+import iconPng from "./pages/icon-512.png";
 import { CREATE_SYSTEM_PROMPT, UPDATE_SYSTEM_PROMPT } from "./prompts";
 
 export interface Env {
@@ -584,6 +586,7 @@ async function renderListing(env: Env, origin: string): Promise<Response> {
   const html = listingTemplate
     .replaceAll("{{count}}", String(pages.length))
     .replaceAll("{{pagesLabel}}", pages.length === 1 ? "page" : "pages")
+    .replaceAll("{{origin}}", origin)
     .replaceAll("{{list}}", list);
 
   return new Response(html, {
@@ -592,8 +595,9 @@ async function renderListing(env: Env, origin: string): Promise<Response> {
 }
 
 // Render the manual HTML submission form
-function renderSubmitPage(): Response {
-  return new Response(submitTemplate, {
+function renderSubmitPage(origin: string): Response {
+  const html = submitTemplate.replaceAll("{{origin}}", origin);
+  return new Response(html, {
     headers: {
       "Content-Type": "text/html;charset=UTF-8",
       "Cache-Control": "no-store",
@@ -602,8 +606,9 @@ function renderSubmitPage(): Response {
 }
 
 // Render the AI prompt form (submits to POST /prompt)
-function renderPromptPage(): Response {
-  return new Response(promptTemplate, {
+function renderPromptPage(origin: string): Response {
+  const html = promptTemplate.replaceAll("{{origin}}", origin);
+  return new Response(html, {
     headers: {
       "Content-Type": "text/html;charset=UTF-8",
       "Cache-Control": "no-store",
@@ -614,6 +619,31 @@ function renderPromptPage(): Response {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    // --- Static icons: favicon and social preview image ---
+    if (request.method === "GET") {
+      if (url.pathname === "/icon.svg") {
+        return new Response(iconSvg, {
+          headers: {
+            "Content-Type": "image/svg+xml",
+            "Cache-Control": "public, max-age=86400",
+          },
+        });
+      }
+
+      if (url.pathname === "/icon.png") {
+        return new Response(iconPng, {
+          headers: {
+            "Content-Type": "image/png",
+            "Cache-Control": "public, max-age=86400",
+          },
+        });
+      }
+
+      if (url.pathname === "/favicon.ico") {
+        return Response.redirect(`${url.origin}/icon.svg`, 302);
+      }
+    }
 
     // --- POST /prompt: Generate a new page from a prompt ---
     // --- POST /:pageid/prompt: Modify an existing page from a prompt ---
@@ -992,11 +1022,11 @@ export default {
 
       // Submission forms
       if (key === "submit") {
-        return renderSubmitPage();
+        return renderSubmitPage(url.origin);
       }
 
       if (key === "prompt") {
-        return renderPromptPage();
+        return renderPromptPage(url.origin);
       }
 
       const htmlContent = await env.HTML_BIN.get(key);

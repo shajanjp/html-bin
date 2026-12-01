@@ -2,10 +2,16 @@ name = "html-bin"
 main = "index.ts"
 compatibility_date = "2026-10-01"
 
-# Bundle static HTML pages as text so they can be imported from index.ts
+# Bundle static HTML and SVG pages as text so they can be imported from index.ts
 [[rules]]
 type = "Text"
-globs = ["**/*.html"]
+globs = ["**/*.html", "**/*.svg"]
+fallthrough = true
+
+# Bundle raster icons as binary so they can be served directly
+[[rules]]
+type = "Data"
+globs = ["**/*.png"]
 fallthrough = true
 
 # Bind the KV namespace to the Worker

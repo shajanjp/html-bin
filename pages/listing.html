@@ -4,6 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Published Pages ({{count}})</title>
+  <link rel="icon" type="image/svg+xml" href="{{origin}}/icon.svg" />
+  <link rel="apple-touch-icon" href="{{origin}}/icon.png" />
+  <meta name="description" content="Browse every page published to HTML Bin." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="HTML Bin" />
+  <meta property="og:title" content="Published Pages - HTML Bin" />
+  <meta property="og:description" content="Browse every page published to HTML Bin." />
+  <meta property="og:url" content="{{origin}}/" />
+  <meta property="og:image" content="{{origin}}/icon.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Published Pages - HTML Bin" />
+  <meta name="twitter:description" content="Browse every page published to HTML Bin." />
+  <meta name="twitter:image" content="{{origin}}/icon.png" />
   <style>
     :root {
       color-scheme: light;
@@ -14,6 +29,7 @@
       --secondary: #6e6e73;
       --border: #d2d2d7;
       --hairline: rgba(0, 0, 0, 0.06);
+      --nav-border: #e3e3e8;
       --accent: #0071e3;
       --accent-hover: #0077ed;
       --focus: rgba(0, 113, 227, 0.18);
@@ -24,13 +40,28 @@
     }
 
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 64px 24px 96px; color: var(--text); background: var(--bg); min-height: 100vh; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; margin: 0; color: var(--text); background: var(--bg); min-height: 100vh; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 
-    .hero { text-align: center; margin-bottom: 36px; }
-    .eyebrow { margin: 0 0 10px; font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: -0.01em; }
-    h1 { margin: 0 0 18px; font-size: clamp(2.5rem, 6vw, 3.5rem); font-weight: 600; line-height: 1.05; letter-spacing: -0.03em; }
+    /* Minimal sticky header: one row with brand, heading, and icon actions. */
+    .nav { position: sticky; top: 0; z-index: 50; background: rgba(245, 245, 247, 0.85); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid var(--nav-border); }
+    .nav-inner { max-width: 800px; margin: 0 auto; display: flex; align-items: center; gap: 16px; padding: 12px 24px; }
+    .nav-brand { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--muted); text-decoration: none; transition: color 0.2s ease; }
+    .nav-brand:hover { color: var(--text); }
+    .nav-logo { width: 18px; height: 18px; flex-shrink: 0; }
+    .nav-heading { display: flex; align-items: baseline; gap: 10px; flex: 1; min-width: 0; }
+    .nav-heading h1 { margin: 0; flex-shrink: 0; font-size: 18px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; white-space: nowrap; }
+    .nav-sub { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--secondary); font-size: 13px; line-height: 1.3; letter-spacing: -0.01em; }
+    .nav-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
-    .count-badge { display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px; border-radius: 980px; background: var(--surface); border: 1px solid var(--hairline); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03); font-size: 14px; color: var(--secondary); }
+    .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--secondary); text-decoration: none; transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
+    .icon-button:hover { background: var(--chip); color: var(--text); }
+    .icon-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .icon-button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+    .icon-button:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--focus); }
+
+    .container { max-width: 800px; margin: 0 auto; padding: 28px 24px 96px; }
+
+    .count-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 980px; background: var(--surface); border: 1px solid var(--hairline); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03); font-size: 13px; color: var(--secondary); white-space: nowrap; }
     .count-badge #count { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
     .count-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
@@ -41,13 +72,6 @@
     .search input::placeholder { color: var(--muted); }
     .search input::-webkit-search-cancel-button { cursor: pointer; }
     .search input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--focus); }
-
-    .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; height: 48px; padding: 0 24px; border-radius: 980px; background: var(--accent); color: #fff; font-size: 15px; font-weight: 500; letter-spacing: -0.01em; text-decoration: none; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); transition: background 0.2s ease, transform 0.1s ease; }
-    .button:hover { background: var(--accent-hover); }
-    .button:active { transform: scale(0.98); }
-    .button svg { width: 17px; height: 17px; }
-    .button.secondary { background: var(--surface); color: var(--accent); border: 1px solid var(--border); box-shadow: none; }
-    .button.secondary:hover { background: var(--chip); }
 
     ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
     [hidden] { display: none !important; }
@@ -91,7 +115,7 @@
     .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
     .tag { padding: 2px 8px; border-radius: 6px; background: var(--chip); color: var(--secondary); font-size: 11px; font-weight: 500; letter-spacing: 0; }
 
-    .button:focus-visible, .action:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+    .action:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
 
     .empty { padding: 64px 24px; text-align: center; color: var(--muted); background: var(--surface); border: 1px solid var(--hairline); border-radius: 18px; font-size: 15px; }
     #status { color: var(--danger); font-size: 14px; margin: 0 0 12px; text-align: center; }
@@ -118,10 +142,16 @@
     .dialog-actions button:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--focus); }
 
     @media (max-width: 640px) {
-      body { padding: 44px 18px 72px; }
-      .hero { margin-bottom: 28px; }
+      .nav-inner { gap: 10px; padding: 10px 18px; }
+      .nav-brand-text { display: none; }
+      .nav-heading { gap: 8px; }
+      .nav-heading h1 { font-size: 16px; }
+      .nav-sub { display: none; }
+      .nav-actions { gap: 5px; }
+      .icon-button { width: 32px; height: 32px; border-radius: 9px; }
+      .count-badge { padding: 5px 9px; font-size: 12px; }
+      .container { padding: 22px 18px 72px; }
       .toolbar { flex-direction: column; align-items: stretch; }
-      .button { width: 100%; }
       .row-link { padding: 14px 6px 14px 16px; gap: 12px; }
       .row-end { gap: 8px; }
       .chevron { display: none; }
@@ -141,30 +171,39 @@
   </style>
 </head>
 <body>
-  <header class="hero">
-    <p class="eyebrow">HTML Bin</p>
-    <h1>Published Pages</h1>
-    <div class="count-badge" aria-live="polite"><span class="count-dot" aria-hidden="true"></span><span id="count">{{count}}</span> <span id="pagesLabel">{{pagesLabel}}</span></div>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="/">
+        <svg class="nav-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4h-1.101A5.01 5.01 0 0 0 13 0h-2a5.01 5.01 0 0 0-4.899 4H5C2.243 4 0 6.243 0 9v10c0 2.757 2.243 5 5 5h14c2.757 0 5-2.243 5-5V9c0-2.757-2.243-5-5-5m-8-2h2c1.304 0 2.415.836 2.828 2H8.172A3 3 0 0 1 11 2M5 6h14c1.654 0 3 1.346 3 3v1h-3V9a1 1 0 1 0-2 0v1H7V9a1 1 0 1 0-2 0v1H2V9c0-1.654 1.346-3 3-3m14 16H5c-1.654 0-3-1.346-3-3v-7h3v1a1 1 0 1 0 2 0v-1h10v1a1 1 0 1 0 2 0v-1h3v7c0 1.654-1.346 3-3 3" fill="currentColor"/></svg>
+        <span class="nav-brand-text">HTML Bin</span>
+      </a>
+      <div class="nav-heading">
+        <h1>Published Pages</h1>
+      </div>
+      <div class="nav-actions">
+        <div class="count-badge" aria-live="polite"><span class="count-dot" aria-hidden="true"></span><span id="count">{{count}}</span> <span id="pagesLabel">{{pagesLabel}}</span></div>
+        <a class="icon-button" href="/prompt" aria-label="Generate with AI" title="Generate with AI">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+        </a>
+        <a class="icon-button primary" href="/submit" aria-label="Submit new page" title="Submit new page">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </a>
+      </div>
+    </div>
   </header>
 
-  <div class="toolbar">
-    <div class="search">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="search" type="search" placeholder="Search by title, URL, or tag" autocomplete="off" spellcheck="false" aria-label="Search pages by title, URL, or tag" />
+  <main class="container">
+    <div class="toolbar">
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search" type="search" placeholder="Search by title, URL, or tag" autocomplete="off" spellcheck="false" aria-label="Search pages by title, URL, or tag" />
+      </div>
     </div>
-    <a class="button secondary" href="/prompt">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
-      Generate with AI
-    </a>
-    <a class="button" href="/submit">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      Submit new page
-    </a>
-  </div>
 
-  <div id="status" role="status"></div>
-  <div id="pages">{{list}}</div>
-  <div id="noResults" class="empty" hidden>No pages match your search.</div>
+    <div id="status" role="status"></div>
+    <div id="pages">{{list}}</div>
+    <div id="noResults" class="empty" hidden>No pages match your search.</div>
+  </main>
 
   <dialog id="tagDialog" class="dialog" aria-labelledby="tagDialogTitle">
     <form id="tagForm">
