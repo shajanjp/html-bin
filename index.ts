@@ -556,6 +556,13 @@ async function renderListing(env: Env, origin: string): Promise<Response> {
           <div class="row-actions" role="group" aria-label="Actions for ${escapeHtml(
             p.title
           )}">
+            <a class="action action-edit" href="${origin}/${encodeURIComponent(
+              p.key
+            )}/prompt" aria-label="Edit ${escapeHtml(
+              p.title
+            )} with AI" title="Edit with AI">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+            </a>
             <button type="button" class="action action-tag" data-edit-tags aria-label="Edit tags for ${escapeHtml(
               p.title
             )}" title="Edit tags">
@@ -605,9 +612,38 @@ function renderSubmitPage(origin: string): Response {
   });
 }
 
-// Render the AI prompt form (submits to POST /prompt)
-function renderPromptPage(origin: string): Response {
-  const html = promptTemplate.replaceAll("{{origin}}", origin);
+// Render the AI prompt form. With a page it becomes the AI edit form for
+// POST /<key>/prompt, prefilled with the current title and tags.
+function renderPromptPage(
+  origin: string,
+  page?: { key: string; title: string; tags: string[] }
+): Response {
+  const action = page ? `/${encodeURIComponent(page.key)}/prompt` : "/prompt";
+  const values: Record<string, string> = {
+    "{{origin}}": origin,
+    "{{mode}}": page ? "edit" : "create",
+    "{{formAction}}": action,
+    "{{canonicalUrl}}": page ? `${origin}${action}` : `${origin}/prompt`,
+    "{{pageKey}}": page ? escapeHtml(page.key) : "",
+    "{{pageUrl}}": page ? `${origin}/${encodeURIComponent(page.key)}` : "",
+    "{{docTitle}}": page ? `Edit ${page.title} - HTML Bin` : "Generate with AI - HTML Bin",
+    "{{heading}}": page ? "Edit with AI" : "Generate with AI",
+    "{{subheading}}": page
+      ? `Describe the change to ${page.title}. DeepSeek rewrites the page in place and the URL stays the same unless the title changes.`
+      : "Describe the page you want and DeepSeek writes it. The generated &lt;title&gt; sets the URL, and generating the same title updates the existing page.",
+    "{{promptPlaceholder}}": page
+      ? "Make the middle tier highlighted and add an FAQ section"
+      : "A pricing page for a small SaaS with three tiers and a monthly/yearly toggle",
+    "{{actionLabel}}": page ? "Update page" : "Generate with AI",
+    "{{loadingLabel}}": page ? "Updating…" : "Generating…",
+    "{{tagsValue}}": page ? escapeHtml(page.tags.join(", ")) : "",
+  };
+
+  let html = promptTemplate;
+  for (const [token, value] of Object.entries(values)) {
+    html = html.replaceAll(token, value);
+  }
+
   return new Response(html, {
     headers: {
       "Content-Type": "text/html;charset=UTF-8",
@@ -643,6 +679,31 @@ export default {
       if (url.pathname === "/favicon.ico") {
         return Response.redirect(`${url.origin}/icon.svg`, 302);
       }
+    }
+
+    // --- GET /:pageid/prompt: AI edit form for an existing page ---
+    const editPromptMatch = url.pathname.match(/^\/([^/]+)\/prompt$/);
+    if (request.method === "GET" && editPromptMatch) {
+      // Behind Basic auth so the browser caches credentials for the POST.
+      if (!isAuthorized(request, env)) return unauthorized();
+
+      let key: string;
+      try {
+        key = decodeURIComponent(editPromptMatch[1]);
+      } catch {
+        return badRequest("Page key is not valid URL encoding.");
+      }
+
+      const existing = await env.HTML_BIN.getWithMetadata<PageMetadata>(key);
+      if (existing.value === null) return notFound();
+
+      const title =
+        existing.metadata?.title || extractTitle(existing.value) || key;
+      const tags = Array.isArray(existing.metadata?.tags)
+        ? existing.metadata.tags
+        : [];
+
+      return renderPromptPage(url.origin, { key, title, tags });
     }
 
     // --- POST /prompt: Generate a new page from a prompt ---

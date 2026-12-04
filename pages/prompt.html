@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Generate with AI</title>
+  <title>{{docTitle}}</title>
   <link rel="icon" type="image/svg+xml" href="{{origin}}/icon.svg" />
   <link rel="apple-touch-icon" href="{{origin}}/icon.png" />
   <meta name="description" content="Describe a page and let DeepSeek write it, then publish it as a public page." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="HTML Bin" />
-  <meta property="og:title" content="Generate with AI - HTML Bin" />
+  <meta property="og:title" content="{{docTitle}}" />
   <meta property="og:description" content="Describe a page and let DeepSeek write it, then publish it as a public page." />
-  <meta property="og:url" content="{{origin}}/prompt" />
+  <meta property="og:url" content="{{canonicalUrl}}" />
   <meta property="og:image" content="{{origin}}/icon.png" />
   <meta property="og:image:width" content="512" />
   <meta property="og:image:height" content="512" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Generate with AI - HTML Bin" />
+  <meta name="twitter:title" content="{{docTitle}}" />
   <meta name="twitter:description" content="Describe a page and let DeepSeek write it, then publish it as a public page." />
   <meta name="twitter:image" content="{{origin}}/icon.png" />
   <style>
@@ -115,6 +115,9 @@
     #status:empty,
     #result:empty { display: none; }
 
+    /* Edit mode reuses the credentials the browser cached for GET /<key>/prompt. */
+    body[data-mode="edit"] #credentials { display: none; }
+
     @media (max-width: 640px) {
       .nav-inner { gap: 10px; padding: 10px 18px; }
       .nav-brand-text { display: none; }
@@ -128,7 +131,7 @@
     }
   </style>
 </head>
-<body>
+<body data-mode="{{mode}}">
   <header class="nav">
     <div class="nav-inner">
       <a class="nav-brand" href="/">
@@ -136,8 +139,8 @@
         <span class="nav-brand-text">HTML Bin</span>
       </a>
       <div class="nav-heading">
-        <h1>Generate with AI</h1>
-        <p class="nav-sub">Describe the page you want and DeepSeek writes it. The generated &lt;title&gt; sets the URL, and generating the same title updates the existing page.</p>
+        <h1>{{heading}}</h1>
+        <p class="nav-sub">{{subheading}}</p>
       </div>
       <div class="nav-actions">
         <a class="icon-button" href="/submit" aria-label="Submit new page" title="Submit new page">
@@ -151,20 +154,20 @@
   </header>
 
   <main class="container">
-    <form id="form">
+    <form id="form" data-mode="{{mode}}" data-action="{{formAction}}" data-key="{{pageKey}}" data-url="{{pageUrl}}" data-action-label="{{actionLabel}}" data-loading-label="{{loadingLabel}}">
       <div class="field">
         <label for="prompt">AI prompt</label>
-        <textarea id="prompt" name="prompt" placeholder="A pricing page for a small SaaS with three tiers and a monthly/yearly toggle"></textarea>
+        <textarea id="prompt" name="prompt" placeholder="{{promptPlaceholder}}"></textarea>
         <p class="hint">Be specific about layout, content, and style. Up to 2000 characters.</p>
       </div>
 
       <div class="field">
         <label for="tags">Tags</label>
-        <input id="tags" name="tags" placeholder="design, work, demo" autocomplete="off" spellcheck="false" />
+        <input id="tags" name="tags" value="{{tagsValue}}" placeholder="design, work, demo" autocomplete="off" spellcheck="false" />
         <p class="hint">Separate tags with commas. Leave empty to clear existing tags when updating.</p>
       </div>
 
-      <details>
+      <details id="credentials">
         <summary>Credentials</summary>
         <div class="fields">
           <div class="field">
@@ -180,7 +183,7 @@
 
       <button type="submit" id="generate">
         <span class="spinner" aria-hidden="true"></span>
-        <span id="generateLabel">Generate with AI</span>
+        <span id="generateLabel">{{actionLabel}}</span>
       </button>
       <div id="status" role="status"></div>
       <div id="result"></div>
@@ -195,6 +198,36 @@
       var generate = document.getElementById("generate");
       var generateLabel = document.getElementById("generateLabel");
       var username = document.getElementById("username");
+
+      // Edit mode loads GET /<key>/prompt, which is behind Basic auth, so the
+      // browser already has credentials to reuse for the POST.
+      var editing = form.getAttribute("data-mode") === "edit";
+      var action = form.getAttribute("data-action") || "/prompt";
+      var pageKey = form.getAttribute("data-key") || "";
+      var pageUrl = form.getAttribute("data-url") || "";
+      var actionLabel = form.getAttribute("data-action-label") || "Generate with AI";
+      var loadingLabel = form.getAttribute("data-loading-label") || "Generating\u2026";
+
+      if (editing) {
+        var credentialInputs = document.querySelectorAll("#credentials input");
+        for (var i = 0; i < credentialInputs.length; i++) {
+          credentialInputs[i].removeAttribute("required");
+        }
+
+        if (pageUrl) {
+          var viewLink = document.createElement("a");
+          viewLink.className = "icon-button";
+          viewLink.href = pageUrl;
+          viewLink.target = "_blank";
+          viewLink.rel = "noopener noreferrer";
+          viewLink.setAttribute("aria-label", "View the page");
+          viewLink.title = "View the page";
+          viewLink.innerHTML =
+            '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7"/><path d="M21 3 11 13"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>';
+          var actions = document.querySelector(".nav-actions");
+          if (actions) actions.insertBefore(viewLink, actions.firstChild);
+        }
+      }
 
       try {
         var savedUser = sessionStorage.getItem("htmlBinUser");
@@ -213,7 +246,7 @@
         generate.disabled = loading;
         generate.classList.toggle("loading", loading);
         generate.setAttribute("aria-busy", loading ? "true" : "false");
-        generateLabel.textContent = loading ? "Generating\u2026" : "Generate with AI";
+        generateLabel.textContent = loading ? loadingLabel : actionLabel;
       }
 
       function fail(message) {
@@ -232,26 +265,34 @@
         var prompt = document.getElementById("prompt").value.trim();
         var tags = document.getElementById("tags").value;
 
-        if (!prompt) return fail("Describe the page you want to generate.");
+        if (!prompt) {
+          return fail(editing ? "Describe the change you want to make." : "Describe the page you want to generate.");
+        }
         if (prompt.length > 2000) return fail("Prompts are limited to 2000 characters.");
 
-        try {
-          sessionStorage.setItem("htmlBinUser", username.value);
-        } catch (e) {}
+        if (!editing) {
+          try {
+            sessionStorage.setItem("htmlBinUser", username.value);
+          } catch (e) {}
+        }
 
         try {
           var payload = { prompt: prompt };
           var tagList = tags.split(",").map(function (tag) {
             return tag.trim();
           }).filter(Boolean);
-          if (tagList.length) payload.tags = tagList;
+          // In edit mode always send tags so clearing the field removes them.
+          if (tagList.length || editing) payload.tags = tagList;
 
-          var response = await fetch("/prompt", {
+          var headers = { "Content-Type": "application/json" };
+          if (!editing) {
+            headers.Authorization =
+              "Basic " + btoa(username.value + ":" + document.getElementById("password").value);
+          }
+
+          var response = await fetch(action, {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": "Basic " + btoa(username.value + ":" + document.getElementById("password").value)
-            },
+            headers: headers,
             body: JSON.stringify(payload)
           });
 
@@ -260,10 +301,29 @@
             data = await response.json();
           } catch (e) {}
 
+          if (response.status === 401) {
+            return fail("Unauthorized. Reload the page to sign in again.");
+          }
+
           if (!response.ok) return fail(data.error || "Request failed with status " + response.status);
 
-          status.textContent = (data.isNew ? "Published." : "Updated existing page.") +
-            (data.usage ? " " + formatUsage(data.usage) : "");
+          if (editing) {
+            status.textContent = data.renamed
+              ? "Updated. The page was renamed to /" + data.key + "."
+              : "Updated.";
+          } else {
+            status.textContent = data.isNew ? "Published." : "Updated existing page.";
+          }
+          if (data.usage) status.textContent += " " + formatUsage(data.usage);
+
+          // A rename moves the page, so keep subsequent saves pointed at it.
+          if (editing && data.key) {
+            pageKey = data.key;
+            action = "/" + encodeURIComponent(data.key) + "/prompt";
+            form.setAttribute("data-action", action);
+            form.setAttribute("data-key", pageKey);
+          }
+
           var link = document.createElement("a");
           link.href = data.url;
           link.textContent = data.url;

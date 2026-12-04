@@ -92,12 +92,12 @@
 
     /* Quiet icon actions, grouped on the right of the card. */
     .row-actions { display: flex; align-items: center; gap: 2px; padding-right: 10px; }
-    .action { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+    .action { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--muted); text-decoration: none; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
     .action svg { display: block; }
     .action:hover { background: rgba(0, 0, 0, 0.05); color: var(--text); }
     .action:active { background: rgba(0, 0, 0, 0.09); }
     .action:disabled { opacity: 0.4; cursor: not-allowed; }
-    .action-tag:hover, .action-copy:hover { color: var(--accent); background: rgba(0, 113, 227, 0.08); }
+    .action-tag:hover, .action-copy:hover, .action-edit:hover { color: var(--accent); background: rgba(0, 113, 227, 0.08); }
     .action-copy .icon-check { display: none; }
     .action-copy.copied { color: #248a3d; background: rgba(52, 199, 89, 0.12); }
     .action-copy.copied .icon-copy { display: none; }
