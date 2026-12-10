@@ -5,13 +5,13 @@ compatibility_date = "2026-10-01"
 # Bundle static HTML and SVG pages as text so they can be imported from index.ts
 [[rules]]
 type = "Text"
-globs = ["**/*.html", "**/*.svg"]
+globs = ["**/*.html", "**/*.svg", "**/*.webmanifest"]
 fallthrough = true
 
 # Bundle raster icons as binary so they can be served directly
 [[rules]]
 type = "Data"
-globs = ["**/*.png"]
+globs = ["**/*.png", "**/*.ico"]
 fallthrough = true
 
 # Bind the KV namespace to the Worker

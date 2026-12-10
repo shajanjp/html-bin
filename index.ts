@@ -3,6 +3,12 @@ import submitTemplate from "./pages/submit.html";
 import promptTemplate from "./pages/prompt.html";
 import iconSvg from "./pages/icon.svg";
 import iconPng from "./pages/icon-512.png";
+import icon192Png from "./pages/icon-192.png";
+import appleTouchIcon from "./pages/apple-touch-icon.png";
+import favicon32Png from "./pages/favicon-32.png";
+import faviconIco from "./pages/favicon.ico";
+import ogImagePng from "./pages/og-image.png";
+import manifestJson from "./pages/manifest.webmanifest";
 import { CREATE_SYSTEM_PROMPT, UPDATE_SYSTEM_PROMPT } from "./prompts";
 
 export interface Env {
@@ -421,23 +427,48 @@ function extractTitle(html: string): string | null {
   return match ? match[1].trim() : null;
 }
 
-// Add an apple-touch-icon so iOS home-screen bookmarks get a real icon.
-// Pages that already declare one are left untouched.
-function injectAppleTouchIcon(html: string, origin: string): string {
-  const links = html.match(/<link\b[^>]*>/gi);
-  if (links?.some((tag) => /apple-touch-icon/i.test(tag))) return html;
+// Add home-screen and browser icon links to published pages. Pages that
+// already declare a given link are left untouched.
+function injectIconLinks(html: string, origin: string): string {
+  const links = html.match(/<link\b[^>]*>/gi) ?? [];
+  const hasAppleTouchIcon = links.some((tag) => /apple-touch-icon/i.test(tag));
+  const hasFavicon = links.some((tag) =>
+    /rel\s*=\s*["']?(?:shortcut\s+)?icon\b/i.test(tag)
+  );
 
-  const tag = `<link rel="apple-touch-icon" href="${origin}/icon.png" />`;
+  const tags: string[] = [];
+  if (!hasAppleTouchIcon) {
+    tags.push(
+      `<link rel="apple-touch-icon" sizes="180x180" href="${origin}/apple-touch-icon.png" />`
+    );
+    // Older Safari probes this path when no link tag is present.
+    tags.push(
+      `<link rel="apple-touch-icon-precomposed" href="${origin}/apple-touch-icon.png" />`
+    );
+  }
+  if (!hasFavicon) {
+    tags.push(
+      `<link rel="icon" type="image/png" sizes="32x32" href="${origin}/favicon-32.png" />`
+    );
+    tags.push(`<link rel="icon" href="${origin}/favicon.ico" sizes="any" />`);
+  }
+
+  if (tags.length === 0) return html;
+
+  const block = tags.join("\n");
   if (/<\/head\s*>/i.test(html)) {
-    return html.replace(/<\/head\s*>/i, (match) => `${tag}\n${match}`);
+    return html.replace(/<\/head\s*>/i, (match) => `${block}\n${match}`);
   }
   if (/<head\b[^>]*>/i.test(html)) {
-    return html.replace(/<head\b[^>]*>/i, (match) => `${match}\n${tag}`);
+    return html.replace(/<head\b[^>]*>/i, (match) => `${match}\n${block}`);
   }
   if (/<html\b[^>]*>/i.test(html)) {
-    return html.replace(/<html\b[^>]*>/i, (match) => `${match}\n<head>${tag}</head>`);
+    return html.replace(
+      /<html\b[^>]*>/i,
+      (match) => `${match}\n<head>${block}</head>`
+    );
   }
-  return `${tag}\n${html}`;
+  return `${block}\n${html}`;
 }
 
 // Helper: Convert title into a URL-safe KV key
@@ -678,32 +709,79 @@ function renderPromptPage(
   });
 }
 
+const ICON_CACHE = "public, max-age=604800, immutable";
+
+// Static binary assets served straight from the Worker bundle.
+const STATIC_ASSETS: Record<
+  string,
+  { body: ArrayBuffer | string; contentType: string; cacheControl: string }
+> = {
+  "/icon.svg": {
+    body: iconSvg,
+    contentType: "image/svg+xml",
+    cacheControl: ICON_CACHE,
+  },
+  "/icon.png": {
+    body: iconPng,
+    contentType: "image/png",
+    cacheControl: ICON_CACHE,
+  },
+  "/icon-512.png": {
+    body: iconPng,
+    contentType: "image/png",
+    cacheControl: ICON_CACHE,
+  },
+  "/icon-192.png": {
+    body: icon192Png,
+    contentType: "image/png",
+    cacheControl: ICON_CACHE,
+  },
+  "/apple-touch-icon.png": {
+    body: appleTouchIcon,
+    contentType: "image/png",
+    cacheControl: ICON_CACHE,
+  },
+  "/apple-touch-icon-precomposed.png": {
+    body: appleTouchIcon,
+    contentType: "image/png",
+    cacheControl: ICON_CACHE,
+  },
+  "/favicon.ico": {
+    body: faviconIco,
+    contentType: "image/x-icon",
+    cacheControl: ICON_CACHE,
+  },
+  "/favicon-32.png": {
+    body: favicon32Png,
+    contentType: "image/png",
+    cacheControl: ICON_CACHE,
+  },
+  "/og-image.png": {
+    body: ogImagePng,
+    contentType: "image/png",
+    cacheControl: ICON_CACHE,
+  },
+  "/manifest.webmanifest": {
+    body: manifestJson,
+    contentType: "application/manifest+json",
+    cacheControl: "public, max-age=3600",
+  },
+};
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // --- Static icons: favicon and social preview image ---
+    // --- Static icons, manifest, and social preview image ---
     if (request.method === "GET") {
-      if (url.pathname === "/icon.svg") {
-        return new Response(iconSvg, {
+      const asset = STATIC_ASSETS[url.pathname];
+      if (asset) {
+        return new Response(asset.body, {
           headers: {
-            "Content-Type": "image/svg+xml",
-            "Cache-Control": "public, max-age=86400",
+            "Content-Type": asset.contentType,
+            "Cache-Control": asset.cacheControl,
           },
         });
-      }
-
-      if (url.pathname === "/icon.png") {
-        return new Response(iconPng, {
-          headers: {
-            "Content-Type": "image/png",
-            "Cache-Control": "public, max-age=86400",
-          },
-        });
-      }
-
-      if (url.pathname === "/favicon.ico") {
-        return Response.redirect(`${url.origin}/icon.svg`, 302);
       }
     }
 
@@ -1119,7 +1197,7 @@ export default {
       const htmlContent = await env.HTML_BIN.get(key);
 
       if (htmlContent) {
-        return new Response(injectAppleTouchIcon(htmlContent, url.origin), {
+        return new Response(injectIconLinks(htmlContent, url.origin), {
           headers: {
             "Content-Type": "text/html;charset=UTF-8",
             "Cache-Control": "public, max-age=3600",
