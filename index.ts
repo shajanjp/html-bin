@@ -421,6 +421,25 @@ function extractTitle(html: string): string | null {
   return match ? match[1].trim() : null;
 }
 
+// Add an apple-touch-icon so iOS home-screen bookmarks get a real icon.
+// Pages that already declare one are left untouched.
+function injectAppleTouchIcon(html: string, origin: string): string {
+  const links = html.match(/<link\b[^>]*>/gi);
+  if (links?.some((tag) => /apple-touch-icon/i.test(tag))) return html;
+
+  const tag = `<link rel="apple-touch-icon" href="${origin}/icon.png" />`;
+  if (/<\/head\s*>/i.test(html)) {
+    return html.replace(/<\/head\s*>/i, (match) => `${tag}\n${match}`);
+  }
+  if (/<head\b[^>]*>/i.test(html)) {
+    return html.replace(/<head\b[^>]*>/i, (match) => `${match}\n${tag}`);
+  }
+  if (/<html\b[^>]*>/i.test(html)) {
+    return html.replace(/<html\b[^>]*>/i, (match) => `${match}\n<head>${tag}</head>`);
+  }
+  return `${tag}\n${html}`;
+}
+
 // Helper: Convert title into a URL-safe KV key
 function slugifyTitle(title: string): string {
   return title
@@ -530,9 +549,14 @@ async function renderListing(env: Env, origin: string): Promise<Response> {
 
       const usageHtml =
         p.tokens > 0
-          ? `<span class="usage" title="Cumulative DeepSeek usage for this page">${escapeHtml(
+          ? `<button type="button" class="usage-info" aria-label="Cumulative DeepSeek usage: ${escapeHtml(
               formatRupees(p.costInr)
-            )} · ${escapeHtml(formatTokens(p.tokens))} tokens</span>`
+            )}, ${escapeHtml(formatTokens(p.tokens))} tokens">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>
+              <span class="usage-tip" aria-hidden="true"><span class="usage-tip-label">DeepSeek usage</span>${escapeHtml(
+                formatRupees(p.costInr)
+              )} · ${escapeHtml(formatTokens(p.tokens))} tokens</span>
+            </button>`
           : "";
 
       return `
@@ -547,40 +571,42 @@ async function renderListing(env: Env, origin: string): Promise<Response> {
               <span class="slug">/${escapeHtml(p.key)}</span>
               <span class="tags" data-tags-container${tags.length ? "" : " hidden"}>${tagsHtml}</span>
             </span>
+          </a>
+          <div class="row-foot">
             <span class="row-end">
-              ${usageHtml}
               ${date}
               <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
             </span>
-          </a>
-          <div class="row-actions" role="group" aria-label="Actions for ${escapeHtml(
-            p.title
-          )}">
-            <a class="action action-edit" href="${origin}/${encodeURIComponent(
-              p.key
-            )}/prompt" aria-label="Edit ${escapeHtml(
-              p.title
-            )} with AI" title="Edit with AI">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
-            </a>
-            <button type="button" class="action action-tag" data-edit-tags aria-label="Edit tags for ${escapeHtml(
-              p.title
-            )}" title="Edit tags">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 12 22l-9-9V4h9l8.59 8.59a2 2 0 0 1 0 2.82Z"/><circle cx="7.5" cy="7.5" r="1"/></svg>
-            </button>
-            <button type="button" class="action action-copy" data-copy data-url="${escapeHtml(
-              pageUrl
-            )}" aria-label="Copy link to ${escapeHtml(p.title)}" title="Copy link">
-              <svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-              <svg class="icon-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
-            </button>
-            <button type="button" class="action action-delete" data-delete data-key="${escapeHtml(
-              p.key
-            )}" data-title="${escapeHtml(p.title)}" aria-label="Delete ${escapeHtml(
-              p.title
-            )}" title="Delete">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
-            </button>
+            <div class="row-actions" role="group" aria-label="Actions for ${escapeHtml(
+                p.title
+              )}">
+              ${usageHtml}
+              <a class="action action-edit" href="${origin}/${encodeURIComponent(
+                p.key
+              )}/prompt" aria-label="Edit ${escapeHtml(
+                p.title
+              )} with AI" title="Edit with AI">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+              </a>
+              <button type="button" class="action action-tag" data-edit-tags aria-label="Edit tags for ${escapeHtml(
+                p.title
+              )}" title="Edit tags">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 12 22l-9-9V4h9l8.59 8.59a2 2 0 0 1 0 2.82Z"/><circle cx="7.5" cy="7.5" r="1"/></svg>
+              </button>
+              <button type="button" class="action action-copy" data-copy data-url="${escapeHtml(
+                pageUrl
+              )}" aria-label="Copy link to ${escapeHtml(p.title)}" title="Copy link">
+                <svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <svg class="icon-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              </button>
+              <button type="button" class="action action-delete" data-delete data-key="${escapeHtml(
+                p.key
+              )}" data-title="${escapeHtml(p.title)}" aria-label="Delete ${escapeHtml(
+                p.title
+              )}" title="Delete">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+              </button>
+            </div>
           </div>
         </li>`;
     })
@@ -1093,7 +1119,7 @@ export default {
       const htmlContent = await env.HTML_BIN.get(key);
 
       if (htmlContent) {
-        return new Response(htmlContent, {
+        return new Response(injectAppleTouchIcon(htmlContent, url.origin), {
           headers: {
             "Content-Type": "text/html;charset=UTF-8",
             "Cache-Control": "public, max-age=3600",
