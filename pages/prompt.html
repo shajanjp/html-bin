@@ -267,6 +267,50 @@
         setLoading(false);
       }
 
+      // Read NDJSON events, painting each progress message as it arrives.
+      // Returns the final result, or an error reported mid-stream.
+      async function readProgress(response) {
+        var reader = response.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = "";
+        var outcome = { data: null, error: null };
+
+        while (true) {
+          var chunk = await reader.read();
+          if (chunk.done) break;
+
+          buffer += decoder.decode(chunk.value, { stream: true });
+          var lines = buffer.split("\n");
+          buffer = lines.pop();
+
+          for (var i = 0; i < lines.length; i++) {
+            if (!lines[i].trim()) continue;
+
+            var event;
+            try {
+              event = JSON.parse(lines[i]);
+            } catch (e) {
+              continue;
+            }
+
+            if (event.type === "progress") {
+              status.className = "";
+              status.textContent = event.message;
+            } else if (event.type === "error") {
+              outcome.error = event.message;
+              try {
+                await reader.cancel();
+              } catch (e) {}
+              return outcome;
+            } else if (event.type === "done") {
+              outcome.data = event;
+            }
+          }
+        }
+
+        return outcome;
+      }
+
       form.addEventListener("submit", async function (event) {
         event.preventDefault();
         status.className = "";
@@ -308,16 +352,25 @@
             body: JSON.stringify(payload)
           });
 
-          var data = {};
-          try {
-            data = await response.json();
-          } catch (e) {}
-
           if (response.status === 401) {
             return fail("Unauthorized. Reload the page to sign in again.");
           }
 
-          if (!response.ok) return fail(data.error || "Request failed with status " + response.status);
+          // Rejected requests still return a plain JSON error with a real status.
+          if (!response.ok) {
+            var errorBody = {};
+            try {
+              errorBody = await response.json();
+            } catch (e) {}
+            return fail(errorBody.error || "Request failed with status " + response.status);
+          }
+
+          // Accepted runs stream phase updates as newline-delimited JSON.
+          var outcome = await readProgress(response);
+          if (outcome.error) return fail(outcome.error);
+
+          var data = outcome.data;
+          if (!data) return fail("The server stopped sending updates before the page was saved.");
 
           if (editing) {
             status.textContent = data.renamed

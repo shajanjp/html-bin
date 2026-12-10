@@ -300,15 +300,26 @@ interface DeepSeekResult {
   usage: CostUsage;
 }
 
-// Call DeepSeek and return the cleaned HTML plus token/cost details.
+// Coarse phase label shown in the UI. Never carries model output.
+type ProgressReport = (message: string) => void;
+
+function formatCharCount(chars: number): string {
+  return chars >= 1000 ? `${(chars / 1000).toFixed(1)}k` : String(chars);
+}
+
+// Stream DeepSeek completions to measure progress, but only return the finished
+// document. Deltas are consumed server-side so nothing is streamed to the UI.
 async function generateHtml(
   env: Env,
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  report: ProgressReport
 ): Promise<DeepSeekResult | { error: string; status: number }> {
   if (!env.DEEPSEEK_API_KEY) {
     return { error: "DeepSeek is not configured (DEEPSEEK_API_KEY missing).", status: 500 };
   }
+
+  report("Contacting DeepSeek\u2026");
 
   let response: Response;
   try {
@@ -316,6 +327,7 @@ async function generateHtml(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Accept: "text/event-stream",
         Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
       },
       body: JSON.stringify({
@@ -326,32 +338,93 @@ async function generateHtml(
         ],
         max_tokens: MAX_OUTPUT_TOKENS,
         thinking: { type: "disabled" },
+        stream: true,
+        stream_options: { include_usage: true },
       }),
     });
   } catch {
     return { error: "Could not reach the DeepSeek API.", status: 502 };
   }
 
-  let payload: any;
-  try {
-    payload = await response.json();
-  } catch {
-    return { error: "DeepSeek returned an invalid response.", status: 502 };
-  }
-
+  // Failures still come back as plain JSON when streaming was requested.
   if (!response.ok) {
-    const detail =
-      typeof payload?.error?.message === "string"
-        ? `: ${payload.error.message}`
-        : "";
+    let detail = "";
+    try {
+      const payload = (await response.json()) as { error?: { message?: string } };
+      if (typeof payload?.error?.message === "string") {
+        detail = `: ${payload.error.message}`;
+      }
+    } catch {
+      // Ignore unparseable error bodies.
+    }
     return {
       error: `DeepSeek request failed with status ${response.status}${detail}`,
       status: 502,
     };
   }
 
-  const content = payload?.choices?.[0]?.message?.content;
-  if (typeof content !== "string" || content.trim() === "") {
+  if (!response.body) {
+    return { error: "DeepSeek returned an empty response.", status: 502 };
+  }
+
+  report("Thinking\u2026");
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let content = "";
+  let usage: DeepSeekUsage | undefined;
+  let lastUpdate = 0;
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+
+      // SSE events are separated by a blank line.
+      let separator: RegExpExecArray | null;
+      while ((separator = /\r?\n\r?\n/.exec(buffer)) !== null) {
+        const frame = buffer.slice(0, separator.index);
+        buffer = buffer.slice(separator.index + separator[0].length);
+
+        for (const line of frame.split(/\r?\n/)) {
+          if (!line.startsWith("data:")) continue;
+          const data = line.slice(5).trim();
+          if (data === "" || data === "[DONE]") continue;
+
+          let chunk: any;
+          try {
+            chunk = JSON.parse(data);
+          } catch {
+            continue;
+          }
+
+          // The final chunk carries usage for the whole request.
+          if (chunk?.usage) usage = chunk.usage as DeepSeekUsage;
+
+          const delta = chunk?.choices?.[0]?.delta?.content;
+          if (typeof delta !== "string" || delta === "") continue;
+
+          const starting = content === "";
+          content += delta;
+
+          // Throttle updates so the status text stays readable.
+          const now = Date.now();
+          if (starting) {
+            lastUpdate = now;
+            report("Generating HTML\u2026");
+          } else if (now - lastUpdate > 1000) {
+            lastUpdate = now;
+            report(`Generating HTML\u2026 ${formatCharCount(content.length)} chars`);
+          }
+        }
+      }
+    }
+  } catch {
+    return { error: "The DeepSeek stream was interrupted.", status: 502 };
+  }
+
+  if (content.trim() === "") {
     return { error: "DeepSeek returned an empty response.", status: 502 };
   }
 
@@ -360,7 +433,7 @@ async function generateHtml(
     return { error: "DeepSeek response did not contain a valid <title> tag.", status: 502 };
   }
 
-  return { html, usage: estimateCost(payload?.usage, new Date(), usdToInrRate(env)) };
+  return { html, usage: estimateCost(usage, new Date(), usdToInrRate(env)) };
 }
 
 interface PromptBody {
@@ -406,6 +479,55 @@ function jsonError(message: string, status: number): Response {
   return new Response(JSON.stringify({ error: message }), {
     status,
     headers: { "Content-Type": "application/json" },
+  });
+}
+
+type StreamOutcome =
+  | { ok: true; payload: Record<string, unknown> }
+  | { ok: false; message: string };
+
+// Stream phase updates and the final result as newline-delimited JSON so the
+// browser can show progress while DeepSeek works. The HTTP status is decided
+// before streaming starts, so anything that fails later arrives as an error event.
+function progressStream(
+  task: (report: ProgressReport) => Promise<StreamOutcome>
+): Response {
+  const encoder = new TextEncoder();
+
+  const body = new ReadableStream({
+    async start(controller) {
+      const send = (event: unknown) => {
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        } catch {
+          // The client disconnected, so further updates have nowhere to go.
+        }
+      };
+
+      try {
+        const outcome = await task((message) => send({ type: "progress", message }));
+        if (outcome.ok) {
+          send({ type: "done", ...outcome.payload });
+        } else {
+          send({ type: "error", message: outcome.message });
+        }
+      } catch {
+        send({ type: "error", message: "Unexpected error while generating the page." });
+      } finally {
+        try {
+          controller.close();
+        } catch {
+          // Already closed because the request was aborted.
+        }
+      }
+    },
+  });
+
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
   });
 }
 
@@ -828,56 +950,65 @@ export default {
 
       // --- Create ---
       if (url.pathname === "/prompt") {
-        const generated = await generateHtml(env, CREATE_SYSTEM_PROMPT, parsed.prompt);
-        if ("error" in generated) return jsonError(generated.error, generated.status);
+        return progressStream(async (report) => {
+          const generated = await generateHtml(
+            env,
+            CREATE_SYSTEM_PROMPT,
+            parsed.prompt,
+            report
+          );
+          if ("error" in generated) return { ok: false, message: generated.error };
 
-        const rawTitle = extractTitle(generated.html)!;
-        const key = slugifyTitle(rawTitle);
-        if (!key) {
-          return badRequest("Generated title could not be converted to a valid URL key.");
-        }
-
-        const existing = await env.HTML_BIN.getWithMetadata<PageMetadata>(key);
-        const isNew = existing.value === null;
-        const now = new Date().toISOString();
-        const createdAt =
-          existing.metadata?.createdAt || existing.metadata?.publishedAt || now;
-        const existingTags = Array.isArray(existing.metadata?.tags)
-          ? existing.metadata.tags
-          : [];
-        const tags = parsed.tags === null ? existingTags : parsed.tags.tags;
-        const totals = addUsage(existingUsage(existing.metadata), generated.usage);
-
-        const metadata: PageMetadata = {
-          title: toAsciiTitle(rawTitle),
-          createdAt,
-          updatedAt: now,
-          publishedAt: now,
-          tags,
-          tokens: totals.tokens,
-          costInr: totals.costInr,
-        };
-
-        if (exceedsMetadataLimit(metadata)) {
-          return badRequest("Page metadata exceeds the 1024 byte KV limit.");
-        }
-
-        await env.HTML_BIN.put(key, generated.html, { metadata });
-
-        return new Response(
-          JSON.stringify({
-            url: `${url.origin}/${key}`,
-            key,
-            title: rawTitle,
-            tags,
-            isNew,
-            usage: generated.usage,
-          }),
-          {
-            status: isNew ? 201 : 200,
-            headers: { "Content-Type": "application/json" },
+          const rawTitle = extractTitle(generated.html)!;
+          const key = slugifyTitle(rawTitle);
+          if (!key) {
+            return {
+              ok: false,
+              message: "Generated title could not be converted to a valid URL key.",
+            };
           }
-        );
+
+          report("Checking existing pages\u2026");
+          const existing = await env.HTML_BIN.getWithMetadata<PageMetadata>(key);
+          const isNew = existing.value === null;
+          const now = new Date().toISOString();
+          const createdAt =
+            existing.metadata?.createdAt || existing.metadata?.publishedAt || now;
+          const existingTags = Array.isArray(existing.metadata?.tags)
+            ? existing.metadata.tags
+            : [];
+          const tags = parsed.tags === null ? existingTags : parsed.tags.tags;
+          const totals = addUsage(existingUsage(existing.metadata), generated.usage);
+
+          const metadata: PageMetadata = {
+            title: toAsciiTitle(rawTitle),
+            createdAt,
+            updatedAt: now,
+            publishedAt: now,
+            tags,
+            tokens: totals.tokens,
+            costInr: totals.costInr,
+          };
+
+          if (exceedsMetadataLimit(metadata)) {
+            return { ok: false, message: "Page metadata exceeds the 1024 byte KV limit." };
+          }
+
+          report("Writing to database\u2026");
+          await env.HTML_BIN.put(key, generated.html, { metadata });
+
+          return {
+            ok: true,
+            payload: {
+              url: `${url.origin}/${key}`,
+              key,
+              title: rawTitle,
+              tags,
+              isNew,
+              usage: generated.usage,
+            },
+          };
+        });
       }
 
       // --- Update ---
@@ -910,63 +1041,68 @@ export default {
         minified,
       ].join("\n");
 
-      const generated = await generateHtml(env, UPDATE_SYSTEM_PROMPT, userPrompt);
-      if ("error" in generated) return jsonError(generated.error, generated.status);
+      return progressStream(async (report) => {
+        const generated = await generateHtml(env, UPDATE_SYSTEM_PROMPT, userPrompt, report);
+        if ("error" in generated) return { ok: false, message: generated.error };
 
-      const rawTitle = extractTitle(generated.html)!;
-      const title = toAsciiTitle(rawTitle);
-      const newKey = slugifyTitle(title);
-      if (!newKey) {
-        return badRequest("Generated title could not be converted to a valid URL key.");
-      }
-
-      if (newKey !== key) {
-        const collision = await env.HTML_BIN.get(newKey);
-        if (collision !== null) {
-          return new Response(
-            JSON.stringify({
-              error: `A page with the key "${newKey}" already exists.`,
-            }),
-            { status: 409, headers: { "Content-Type": "application/json" } }
-          );
+        const rawTitle = extractTitle(generated.html)!;
+        const title = toAsciiTitle(rawTitle);
+        const newKey = slugifyTitle(title);
+        if (!newKey) {
+          return {
+            ok: false,
+            message: "Generated title could not be converted to a valid URL key.",
+          };
         }
-      }
 
-      const now = new Date().toISOString();
-      const createdAt =
-        existing.metadata?.createdAt || existing.metadata?.publishedAt || now;
-      const existingTags = Array.isArray(existing.metadata?.tags)
-        ? existing.metadata.tags!
-        : [];
+        if (newKey !== key) {
+          report("Checking existing pages\u2026");
+          const collision = await env.HTML_BIN.get(newKey);
+          if (collision !== null) {
+            return {
+              ok: false,
+              message: `A page with the key "${newKey}" already exists.`,
+            };
+          }
+        }
 
-      const metadata: PageMetadata = {
-        title,
-        createdAt,
-        updatedAt: now,
-        publishedAt: now,
-        tags: parsed.tags === null ? existingTags : parsed.tags.tags,
-        ...addUsage(existingUsage(existing.metadata), generated.usage),
-      };
+        const now = new Date().toISOString();
+        const createdAt =
+          existing.metadata?.createdAt || existing.metadata?.publishedAt || now;
+        const existingTags = Array.isArray(existing.metadata?.tags)
+          ? existing.metadata.tags!
+          : [];
 
-      if (exceedsMetadataLimit(metadata)) {
-        return badRequest("Page metadata exceeds the 1024 byte KV limit.");
-      }
-
-      await env.HTML_BIN.put(newKey, generated.html, { metadata });
-      if (newKey !== key) await env.HTML_BIN.delete(key);
-
-      return new Response(
-        JSON.stringify({
-          key: newKey,
-          url: `${url.origin}/${newKey}`,
+        const metadata: PageMetadata = {
           title,
-          tags: metadata.tags,
+          createdAt,
           updatedAt: now,
-          renamed: newKey !== key,
-          usage: generated.usage,
-        }),
-        { headers: { "Content-Type": "application/json" } }
-      );
+          publishedAt: now,
+          tags: parsed.tags === null ? existingTags : parsed.tags.tags,
+          ...addUsage(existingUsage(existing.metadata), generated.usage),
+        };
+
+        if (exceedsMetadataLimit(metadata)) {
+          return { ok: false, message: "Page metadata exceeds the 1024 byte KV limit." };
+        }
+
+        report("Writing to database\u2026");
+        await env.HTML_BIN.put(newKey, generated.html, { metadata });
+        if (newKey !== key) await env.HTML_BIN.delete(key);
+
+        return {
+          ok: true,
+          payload: {
+            key: newKey,
+            url: `${url.origin}/${newKey}`,
+            title,
+            tags: metadata.tags,
+            updatedAt: now,
+            renamed: newKey !== key,
+            usage: generated.usage,
+          },
+        };
+      });
     }
 
     // --- POST: Store HTML (Create or Overwrite) ---
